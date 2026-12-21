@@ -8,7 +8,7 @@ mkdir -p dist
 themes=("$@"); [ ${#themes[@]} -eq 0 ] && themes=($(ls -d */manifest.json | xargs -n1 dirname))
 for t in "${themes[@]}"; do
   t=${t%/}
-  version=$(python3 -c "import json;print(json.load(open('$t/manifest.json'))['version'])")
+  version=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["version"])' "$t/manifest.json")
   out="dist/${t}-${version}.zip"
   rm -f "$out"
   (cd "$t" && zip -q -X -r "../$out" manifest.json images -x '*.DS_Store' -x '*Cached Theme.pak')

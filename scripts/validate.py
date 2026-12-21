@@ -5,7 +5,10 @@ Key lists mirror chrome/browser/themes/browser_theme_pack.cc in Chromium.
 A misspelled key is silently ignored by Chrome, so catch it here.
 Usage: scripts/validate.py [theme_dir ...]   (defaults to every theme)
 """
-import json, pathlib, sys
+import json
+import pathlib
+import re
+import sys
 
 IMAGES = {
     "theme_frame", "theme_frame_inactive", "theme_frame_incognito",
@@ -41,9 +44,16 @@ def validate(theme_dir: pathlib.Path) -> list[str]:
     for field in ("name", "version", "theme"):
         if field not in manifest:
             errors.append(f"missing '{field}'")
+    version = manifest.get("version")
+    if "version" in manifest and not (
+            isinstance(version, str) and re.fullmatch(r"\d+(\.\d+){0,3}", version)):
+        errors.append("version must be 1-4 dot-separated integers")
     if len(manifest.get("description", "")) > 132:
         errors.append("description is longer than 132 characters")
     theme = manifest.get("theme", {})
+    for section in theme:
+        if section not in ("images", "colors", "tints", "properties"):
+            errors.append(f"unknown theme section '{section}' (Chrome ignores it)")
     for section, allowed in (("images", IMAGES), ("colors", COLORS),
                              ("tints", TINTS), ("properties", PROPERTIES)):
         for key in theme.get(section, {}):
@@ -52,14 +62,19 @@ def validate(theme_dir: pathlib.Path) -> list[str]:
     for key, value in theme.get("colors", {}).items():
         rgb_ok = (isinstance(value, list) and len(value) in (3, 4)
                   and all(isinstance(c, int) and 0 <= c <= 255 for c in value[:3]))
-        alpha_ok = len(value) == 3 or 0 <= value[3] <= 1
+        alpha_ok = rgb_ok and (
+            len(value) == 3
+            or (isinstance(value[3], (int, float)) and not isinstance(value[3], bool)
+                and 0 <= value[3] <= 1))
         if not (rgb_ok and alpha_ok):
             errors.append(f"color '{key}' must be [r, g, b] or [r, g, b, alpha 0-1]")
     for key, rel in theme.get("images", {}).items():
         paths = rel.values() if isinstance(rel, dict) else [rel]
         for p in paths:
             f = theme_dir / p
-            if not f.is_file():
+            if not p.startswith("images/"):
+                errors.append(f"image '{key}' -> {p} is outside images/, so package.sh leaves it out")
+            elif not f.is_file():
                 errors.append(f"image '{key}' -> {p} does not exist")
             elif f.read_bytes()[:8] != PNG_MAGIC:
                 errors.append(f"image '{key}' -> {p} is not a PNG file")
